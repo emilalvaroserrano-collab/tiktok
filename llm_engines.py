@@ -109,6 +109,50 @@ def ask(provider,model,system,data,images=()):
     if not isinstance(obj,dict):raise ValueError("Expected JSON object")
     return obj
 
+class StageRouter:
+    """Bounded per-campaign failover; never use paid models or silently send local inputs to cloud."""
+    def __init__(self, ask_fn=ask, catalog_fn=catalog, emit=None):
+        self.ask_fn=ask_fn
+        self.catalog_fn=catalog_fn
+        self.emit=emit or (lambda event:None)
+        self.unavailable=set()
+        self.local=None
+
+    def candidates(self,provider,model,images):
+        yield provider,model
+        if self.local is None:
+            try:self.local=self.catalog_fn("ollama")
+            except (ValueError,OSError,KeyError,TypeError):self.local=[]
+        eligible={m["id"] for m in self.local if not images or m.get("vision")}
+        for fallback in ("gemma4:26b-mlx","qwen3.5:4b"):
+            if fallback in eligible and ("ollama",fallback)!=(provider,model):
+                yield "ollama",fallback
+
+    def generate(self,provider,model,system,data,images=()):
+        stage="product_analysis" if images else "storyboard"
+        errors=[]
+        for p,m in self.candidates(provider,model,images):
+            if (p,m) in self.unavailable or (p,"*") in self.unavailable:continue
+            event={"stage":stage,"provider":p,"model":m,"fallback":(p,m)!=(provider,model)}
+            self.emit({**event,"status":"attempting"})
+            try:
+                result=self.ask_fn(p,m,system,data,images)
+                if not isinstance(result,dict):raise ValueError("Expected JSON object")
+                if images and any(not isinstance(result.get(k),str) or not result[k].strip() for k in ("observed","supplied_claims","unknowns","identity_lock")):
+                    raise ValueError("Incomplete product analysis")
+                if not images and "schema" in data and not isinstance(result.get("shots"),list):
+                    raise ValueError("Incomplete storyboard")
+                self.emit({**event,"status":"succeeded"})
+                return result
+            except (ValueError,OSError,KeyError,TypeError,IndexError,RuntimeError) as exc:
+                message=str(exc)[:220]
+                self.unavailable.add((p,m))
+                if p!="ollama" and ("HTTP 429" in message or "HTTP 401" in message or "HTTP 403" in message):
+                    self.unavailable.add((p,"*"))
+                errors.append(p+"/"+m+": "+message)
+                self.emit({**event,"status":"failed","error":message})
+        raise RuntimeError("All eligible LLM routes failed: "+"; ".join(errors or ["previous provider failure in this campaign"]))
+
 if __name__=="__main__":
     for provider in ("ollama","openrouter","opencode"):
         try:print(json.dumps({"provider":provider,"models":catalog(provider),"credential_configured":bool(openrouter_token()) if provider=="openrouter" else True},ensure_ascii=False),flush=True)

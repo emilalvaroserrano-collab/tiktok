@@ -51,7 +51,7 @@ def describe(j):
         v=x["variant_id"];vr=r/v
         st=read(vr/"status.json",{})
         d=verified(vr)
-        item={**x,"status":st.get("status","pending"),"error":st.get("error"),"storyboard":read(vr/"storyboard.json",[])}
+        item={**x,"status":st.get("status","pending"),"error":st.get("error"),"storyboard":read(vr/"storyboard.json",[]),"llm_attempts":read(vr/"llm_routes.json",{}).get("attempts",[])}
         if d:item.update(video_url=signed_url(j,v,d["sha256"]),duration=d["duration"],sha256=d["sha256"],playable=True,loop_verified=d.get("loop_verified",False))
         item["shots_completed"]=len(list(vr.glob("shot_*/receipt.json"))) if vr.exists() else 0
         variants.append(item)

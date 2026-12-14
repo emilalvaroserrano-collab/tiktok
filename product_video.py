@@ -166,14 +166,17 @@ def main():
     try:
         refs=references(a.image,root)
         print("Production",root,flush=True)
-        from llm_engines import ask as engine_ask,checked_model
-        checked_model(a.vision_provider,a.vision_model,refs)
-        checked_model(a.llm_provider,a.text_model,())
-        save(root/"llm_routes.json",{"product_analysis":{"provider":a.vision_provider,"model":a.vision_model},"storyboard":{"provider":a.llm_provider,"model":a.text_model}})
+        from llm_engines import StageRouter
+        history=[]
+        def emit(event):
+            history.append(event)
+            save(root/"llm_routes.json",{"attempts":history})
+            print("LLM",event["stage"],event["provider"],event["model"],event["status"],"fallback" if event["fallback"] else "",flush=True)
+            save(root/"status.json",{"status":"planning","llm":event})
+        engines=StageRouter(emit=emit)
         def routed_ask(model,system,data,images=()):
             provider=a.vision_provider if images else a.llm_provider
-            print("LLM",provider,model,"vision" if images else "text",flush=True)
-            return engine_ask(provider,model,system,data,images)
+            return engines.generate(provider,model,system,data,images)
         facts,shots=plan_product(a.topic,a.description,a.script_file.read_text() if a.script_file else "",refs,profile,vision_model=a.vision_model,text_model=a.text_model,angle=a.angle,ask_fn=routed_ask)
         save(root/"product_analysis.json",facts);save(root/"storyboard.json",shots)
         if a.plan_only:
