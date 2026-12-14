@@ -113,7 +113,7 @@ class OpenCodeGateway:
 
     def chunks_v2(self,model,system,prompt,structured):
         pid,mid=model.split("/",1)
-        selected={"providerID":pid,"modelID":mid}
+        selected={"providerID":pid,"id":mid}
         deny=[{"action":"*","resource":"*","effect":"deny"}]
         body={"title":"Framecraft text generation","model":selected,"permissions":deny}
         if self.location:body["location"]=self.location
@@ -130,7 +130,7 @@ class OpenCodeGateway:
             if current.get("permissions")!=deny:
                 raise ValueError("OpenCode v2 did not confirm deny-all permissions; generation stopped")
             chosen=current.get("model")
-            if not isinstance(chosen,dict) or any(chosen.get(k)!=v for k,v in selected.items()):
+            if not isinstance(chosen,dict) or (chosen.get("providerID")!=pid or (chosen.get("id") or chosen.get("modelID"))!=mid):
                 raise ValueError("OpenCode v2 did not confirm selected free model; generation stopped")
             instruction="Text generation only. Do not invoke tools, read or modify files, run commands, or delegate tasks."
             if structured:instruction+=" Return only the requested valid JSON object."
@@ -146,7 +146,7 @@ class OpenCodeGateway:
                 if assistants:
                     msg=assistants[0];parts=msg.get("content",[])
                     chosen=msg.get("model")
-                    if not isinstance(chosen,dict) or any(chosen.get(k)!=v for k,v in selected.items()):
+                    if not isinstance(chosen,dict) or (chosen.get("providerID")!=pid or (chosen.get("id") or chosen.get("modelID"))!=mid):
                         raise ValueError("OpenCode v2 response model does not match the selected free model")
                     if msg.get("error"):raise ValueError("OpenCode generation failed; check free quota and model availability")
                     if not isinstance(parts,list) or any(not isinstance(x,dict) or x.get("type")=="tool" for x in parts):

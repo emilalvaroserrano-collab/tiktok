@@ -89,11 +89,16 @@ class LocalRenderer:
         sys.path.insert(0,str(self.client_dir))
 
     def __call__(self,shot,model):
-        if model.provider!="local":raise RuntimeError("Modal transport has not been verified")
+        if model.provider not in ("local","modal"):raise RuntimeError("Unknown video provider")
         from phosphene_client import Phosphene
-        ph=Phosphene(model.endpoint)
+        if model.provider=="modal":
+            from router import discover_local
+            local=next((m for m in discover_local() if m.available),None)
+            if not local:raise RuntimeError("Local reference-conditioned keyframe engine required")
+            ph=Phosphene(local.endpoint)
+        else:ph=Phosphene(model.endpoint)
         current=ph.info().get("engines",{})
-        if not current.get(model.name,{}).get("available") or not current.get("image",{}).get("available"):
+        if (model.provider=="local" and not current.get(model.name,{}).get("available")) or not current.get("image",{}).get("available"):
             raise RuntimeError("Selected video or image engine no longer ready")
         dest=self.root/shot["id"];dest.mkdir(exist_ok=False)
         def submit(kind,doc,exts):
@@ -112,13 +117,24 @@ class LocalRenderer:
         if ih in self.seen_images:raise ValueError("Repeated keyframe bytes")
         self.seen_images.add(ih)
         prompt=STYLE+"\nProduct identity: "+self.facts["identity_lock"]+"\nAction: "+shot["action"]+"\nMotion: "+shot["prompt"]+"\nCamera: "+shot["camera"]+"\nEnd pose: "+shot["ending_state"]+"\nComplete the visible action in "+str(shot["seconds"])+" seconds; hold naturally if generation is longer."
+        if model.provider=="modal":
+            from modal_video import Gateway
+            g=Gateway(model.endpoint)
+            doc=g.submit(model=model.name,prompt=prompt,seconds=5,seed=shot["seed"],image=image)
+            jid=doc["job_id"]
+            save(dest/"video_submitted.json",doc)
+            path=g.fetch(jid,dest/"native.mp4")
+            stream,seconds=probe(path)
+            result={"job_id":jid,"path":str(path),"sha256":digest(path),"keyframe_sha256":ih,"image_job_id":iid,"native_width":stream["width"],"native_height":stream["height"],"native_duration":seconds}
+            save(dest/"receipt.json",result)
+            return result
         quality="standard" if "standard" in current[model.name].get("qualities",[]) else ("draft" if model.name=="h3" else "quick")
         opts={"quality":quality}
         if model.name=="h3":
             duration=min(d for d in model.durations if d>=shot["seconds"])
             opts.update(length=f"{int(duration)}s",extra={"h3_orientation":"portrait","enhance":"false"})
         elif model.name=="ltx":
-            opts.update(seconds=min(d for d in model.durations if d>=shot["seconds"]),extra={"width":576,"height":1024,"enhance":"false"})
+            opts.update(seconds=min(d for d in model.durations if d>=shot["seconds"]),extra={"width":576,"height":1024,"frames":int(min(d for d in model.durations if d>=shot["seconds"])*24)+1,"frame_rate":24,"enhance":"false"})
         else:raise ValueError("Unsupported local engine")
         if quality not in current[model.name].get("qualities",[]):raise RuntimeError("Requested quality unavailable")
         jid,path,row=submit("video",ph.video(prompt,engine=model.name,mode="i2v",image=str(image),seed=shot["seed"],label=self.root.name+" "+shot["id"],**opts),{".mp4"})
@@ -142,9 +158,11 @@ def main():
     p.add_argument("--vision-provider",choices=("ollama","openrouter"),default="ollama")
     p.add_argument("--llm-provider",choices=("ollama","openrouter","opencode"),default="ollama")
     p.add_argument("--vision-model",default="gemma4:26b-mlx");p.add_argument("--text-model",default="gemma4:26b-mlx")
+    p.add_argument("--output-dir",type=Path);p.add_argument("--allow-cloud",action="store_true")
     p.add_argument("--angle",default="immediate_reveal");p.add_argument("--plan-only",action="store_true")
     a=p.parse_args();profile=Showcase(duration_seconds=a.seconds,default_mode=a.mode)
-    root=Path(__file__).resolve().parent/"productions"/secrets.token_hex(12);root.mkdir(parents=True)
+    root=a.output_dir.resolve() if a.output_dir else Path(__file__).resolve().parent/"productions"/secrets.token_hex(12);root.mkdir(parents=True,exist_ok=True)
+    if (root/"status.json").exists():raise ValueError("Production output directory already used")
     try:
         refs=references(a.image,root)
         print("Production",root,flush=True)
@@ -160,10 +178,10 @@ def main():
         save(root/"product_analysis.json",facts);save(root/"storyboard.json",shots)
         if a.plan_only:
             save(root/"status.json",{"status":"planned"});return
-        models=[m for m in discover() if m.provider=="local" and m.available and m.durations]
-        if a.provider=="modal" or not models:raise RuntimeError("No verified render adapter available. Local engines are unavailable or duration support is unknown; Modal integration is pending authenticated API verification.")
+        models=[m for m in discover() if m.available and m.durations]
+        if not models:raise RuntimeError("No compatible video model available")
         save(root/"status.json",{"status":"rendering"})
-        result=render_visual_cut(shots,models=models,render=LocalRenderer(root,refs,facts),output=root/"visual_cut.mp4",target=profile.duration_seconds,provider=a.provider)
+        result=render_visual_cut(shots,models=models,render=LocalRenderer(root,refs,facts),output=root/"visual_cut.mp4",target=profile.duration_seconds,provider=a.provider,allow_cloud=a.allow_cloud or a.provider=="modal")
         result.update(loop_verified=False,narration_ready_to_add=True)
         save(root/"status.json",result);print(json.dumps(result,indent=2))
     except Exception as e:

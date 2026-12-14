@@ -75,9 +75,13 @@ def assemble(clips, output, target):
                 raise ValueError("Near-identical decoded clip samples")
             samples.append(pixels)
             out=root/f"{i:03}.mp4"
-            run("ffmpeg","-v","error","-i",str(path),"-t",str(seconds),"-map","0:v:0","-an","-vf",
-                "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
-                "-c:v","libx264","-preset","fast","-pix_fmt","yuv420p","-movflags","+faststart",str(out))
+            has_audio=bool(run("ffprobe","-v","error","-select_streams","a:0","-show_entries","stream=codec_type","-of","csv=p=0",str(path)).strip())
+            args=["ffmpeg","-v","error","-i",str(path)]
+            if not has_audio:args+=["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
+            args+=["-t",str(seconds),"-map","0:v:0","-map","0:a:0" if has_audio else "1:a:0","-af","aresample=48000,apad",
+                "-vf","scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+                "-c:v","libx264","-preset","fast","-pix_fmt","yuv420p","-c:a","aac","-ac","2","-ar","48000","-b:a","128k","-movflags","+faststart",str(out)]
+            run(*args)
             normalized.append(out)
         manifest=root/"concat.txt"
         manifest.write_text("".join(f"file '{p.name}'\n" for p in normalized))

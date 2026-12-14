@@ -1,0 +1,1 @@
+{"name":"video-first","version":"0.1.0","private":true,"scripts":{"build":"node --check public/app.js && node --check api/worker.js","test":"python3 -m unittest -q"},"engines":{"node":">=22"}}

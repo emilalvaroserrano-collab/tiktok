@@ -1,0 +1,1 @@
+{"framework":null,"buildCommand":"npm run build","outputDirectory":"public","rewrites":[{"source":"/api/:route*","destination":"/api/worker?route=:route*"}],"functions":{"api/worker.js":{"maxDuration":60}}}

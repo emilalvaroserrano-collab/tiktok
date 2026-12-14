@@ -1,5 +1,6 @@
 """Video-first provider discovery and deterministic routing; never infer availability."""
-import os, json, urllib.request, ssl
+import os, json, urllib.request, ssl, re
+from pathlib import Path
 from dataclasses import dataclass, asdict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -28,43 +29,51 @@ def get_json(url, token="", timeout=3):
         return json.load(r)
 
 def discover_local():
+    # Phosphene selects a new port after app updates. Reject broken old workers.
+    registry=Path.home()/".phosphene/servers"
+    ports=[]
+    for f in sorted(registry.glob("*.json"),key=lambda x:x.stat().st_mtime,reverse=True):
+        try:
+            d=json.loads(f.read_text());port=int(d["port"])
+            if d.get("app")=="phosphene" and 8930<=port<=8999:ports.append(port)
+        except (OSError,ValueError,KeyError,TypeError):continue
+    ports=list(dict.fromkeys(ports+[8930,8931,8932]))
     found=[]
-    for port in (8931,8932):
+    for port in ports:
         base=f"http://127.0.0.1:{port}"
-        try: info=get_json(base+"/agents/info")
-        except Exception: continue
-        for name, e in info.get("engines",{}).items():
-            if name not in ("h3","ltx"): continue
-            # The safe base preset only; advertised addons do not prove installation.
-            preset = "draft" if name=="h3" else "quick"
-            ready=bool(e.get("available")) and preset in e.get("qualities",[])
-            durations=tuple(int(x[:-1]) for x in e.get("lengths",[]) if isinstance(x,str) and x.endswith("s") and x[:-1].isdigit()) if name=="h3" else ()
+        try:
+            info=get_json(base+"/agents/info")
+            if info.get("app")!="phosphene":continue
+            status=get_json(base+"/status")
+            options=get_json(base+"/oneshot/options").get("engines",{})
+        except Exception:continue
+        if not isinstance(status,dict):continue
+        for name,e in info.get("engines",{}).items():
+            if name not in ("h3","ltx"):continue
+            preset="draft" if name=="h3" else "quick"
+            ready=e.get("available") is True and preset in e.get("qualities",[]) and options.get(name,{}).get("available") is True
+            if name=="h3":
+                durations=tuple(int(x[:-1]) for x in e.get("lengths",[]) if isinstance(x,str) and re.fullmatch(r"\d+s",x))
+            else:
+                limit=options.get(name,{}).get("part_seconds",0)
+                durations=tuple(n for n in (3,5,7,10) if isinstance(limit,(int,float)) and n<=limit)
             found.append(Model("local",name,ready,("i2v",),("9:16","16:9"),durations,base,
-                               "" if ready else "engine or base preset unavailable",0.8 if name=="h3" else 0.7,0.5,0.0))
+                "" if ready else "engine or base preset unavailable",.8 if name=="h3" else .7,.5,0.0))
+        if any(m.available for m in found):break
     return found
 
 def discover_modal():
-    base=os.getenv("MODAL_VIDEO_URL","https://emilalvaroserrano--eburon-media-api.us-east.modal.run").rstrip("/")
-    token=os.getenv("MODAL_VIDEO_TOKEN","")
-    path=os.getenv("MODAL_VIDEO_CATALOG_PATH","/models")
+    from modal_video import Gateway,BASE
     try:
-        data=get_json(base+path, token)
-        rows=data if isinstance(data,list) else data.get("models",[])
-        if not isinstance(rows,list): raise ValueError("catalog must be a list")
-        out=[]
-        for x in rows:
-            if not isinstance(x,dict) or not isinstance(x.get("id"),str): continue
-            # Require explicit capabilities and ready state rather than guessing.
-            modes=tuple(x.get("modes",[])); aspects=tuple(x.get("aspects",[]))
-            durations=tuple(float(v) for v in x.get("durations",[]) if isinstance(v,(int,float)) and v>0)
-            ready=x.get("available") is True and bool(modes and aspects and durations)
-            out.append(Model("modal",x["id"],ready,modes,aspects,durations,base,
-                "" if ready else "unverified capabilities or availability",
-                float(x.get("quality_score",0)),float(x.get("speed_score",0)),float(x.get("cost_score",1))))
-        if not out: raise ValueError("no compatible model descriptors")
-        return out
+        g=Gateway();doc=g.health()
+        rows=doc.get("models",[])
+        # The live gateway lists deployed models, not warmed GPUs. Durations
+        # use the gateway's documented five-second default, not guessed ranges.
+        return [Model("modal",m["id"],True,tuple(m["modes"]),("9:16",),(5,),g.base,
+                      "Gateway online; GPU verified only after job completion",.8 if m["id"]=="h3" else .75,.7,.6)
+                for m in rows if m.get("id") in ("h3","wan") and "i2v" in m.get("modes",[])]
     except Exception as e:
-        return [Model("modal","catalog",False,endpoint=base,reason=f"{type(e).__name__}: {e}")]
+        return [Model("modal","catalog",False,endpoint=BASE,reason=f"{type(e).__name__}: {e}")]
 
 def discover():
     with ThreadPoolExecutor(max_workers=2) as pool:

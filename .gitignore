@@ -6,3 +6,9 @@ __pycache__/
 productions/
 *.mp4
 *.mov
+
+smoke/
+.vercel/
+node_modules/
+
+private/

@@ -31,6 +31,14 @@ def free_price(row):
     try:return all(Decimal(str(v)).is_finite() and Decimal(str(v))==0 for v in p.values())
     except (InvalidOperation,ValueError,TypeError):return False
 
+def openrouter_token():
+    token=os.getenv("OPENROUTER_API_KEY","")
+    if token:return token
+    path=Path.home()/".config/framecraft/openrouter.key"
+    if path.is_file() and not path.is_symlink() and path.stat().st_uid==os.getuid() and stat.S_IMODE(path.stat().st_mode)&0o077==0:
+        return path.read_text().strip()
+    return ""
+
 def openrouter_models(token=""):
     rows=request("https://openrouter.ai/api/v1","/models",token=token,timeout=15)["data"]
     return [dict(id=r["id"],vision="image" in r.get("architecture",{}).get("input_modalities",[]),free=True)
@@ -59,7 +67,7 @@ def opencode():
 
 def catalog(provider):
     if provider=="ollama":return local_models()
-    if provider=="openrouter":return openrouter_models(os.getenv("OPENROUTER_API_KEY",""))
+    if provider=="openrouter":return openrouter_models(openrouter_token())
     if provider=="opencode":return [dict(id=m["id"],vision=False,free=True) for m in opencode().models()]
     raise ValueError("Unknown LLM provider")
 
@@ -76,7 +84,7 @@ def ask(provider,model,system,data,images=()):
         if images:raise ValueError("OpenCode VM adapter is text-only")
         raw="".join(opencode().chunks(model,system,content,structured=True))
     elif provider=="openrouter":
-        token=os.getenv("OPENROUTER_API_KEY","")
+        token=openrouter_token()
         if not token:raise ValueError("Set OPENROUTER_API_KEY in server environment")
         if images:
             content=[{"type":"text","text":content}]+[{"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(p.read_bytes()).decode("ascii")}} for p in images]
@@ -103,5 +111,5 @@ def ask(provider,model,system,data,images=()):
 
 if __name__=="__main__":
     for provider in ("ollama","openrouter","opencode"):
-        try:print(json.dumps({"provider":provider,"models":catalog(provider),"credential_configured":bool(os.getenv("OPENROUTER_API_KEY")) if provider=="openrouter" else True},ensure_ascii=False),flush=True)
+        try:print(json.dumps({"provider":provider,"models":catalog(provider),"credential_configured":bool(openrouter_token()) if provider=="openrouter" else True},ensure_ascii=False),flush=True)
         except (ValueError,OSError,KeyError,TypeError) as e:print(json.dumps({"provider":provider,"error":str(e)[:250]}),flush=True)

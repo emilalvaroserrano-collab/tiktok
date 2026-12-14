@@ -1,61 +1,77 @@
-# Framecraft VideoFirst
+# Video First
 
-Independent repo; Framecraft-V4 remains untouched.
+Independent video-first, mobile-first product showcase studio. Framecraft-V4 is
+unchanged. The local worker accepts a topic, product description, one to four
+reference images, and an optional script. It generates product analysis and
+distinct shot prompts, renders independent keyframes and video clips, rejects
+duplicate jobs and near-identical frames, and validates the final portrait MP4.
+Narration is an optional post-production extension, not a rendering gate.
 
-Target pipeline: topic -> visual story -> distinct storyboard beats -> per-shot keyframes and model-specific prompts -> automatic local/Modal routing -> generate and validate each clip -> assemble and lock silent cut -> vision analysis with actual timestamps -> write narration to fit cut -> TTS, captions and SFX -> final MP4 verification. No narration gate before visual assembly.
+## Local run
 
-Current scope: provider discovery and routing foundation only; render adapters, visual QA, assembly, narration and UI remain to implement. Local Phosphene discovery checks engine availability and a base preset. Modal uses an authenticated, explicitly described capability catalog (contract must be mapped to the deployed gateway). No cloud render or API mutation happens during discovery. Cloud execution must be enabled in settings; no silent paid fallback.
+    python3 -m unittest -q
+    npm run build
+    python3 studio_server.py --port 8770
 
-Each AI stage will have its own editable model, system prompt, output schema and few-shot examples, with local Ollama default and optional OpenRouter. Provider choice is deterministic, not an LLM claim. Planned UI modes: Auto / Local only / Modal only; model Auto / explicit; speed / balanced / quality. Production model scoring requires measured benchmarks; current scores are illustrative.
+The local UI uses a loopback worker, port 8770. It is also accessible through
+the private Tailscale Serve address on the owner's Mac. Proxy requests must
+match the configured VIDEO_FIRST_TAILSCALE_OWNER identity, or use an explicitly
+configured worker bearer token. No public Funnel is configured. This is
+currently a single-owner workspace, not a multi-tenant SaaS.
 
-Run: python3 -m unittest -v; python3 router.py
+## Production defaults
 
-### Visual reference calibration
-The supplied 19.596-second hands-only phone-case demonstration and 63.2-second presenter-led sling-bag demonstration establish two raw UGC visual patterns. Use their product handling and framing, not the longer reference duration. Both references have portrait 576x1024, 30 fps video and AAC audio. Audio content was not independently assessed; the existing natural-Foley policy remains the target. The reference files themselves are not committed.
+Hands-only raw photorealistic UGC, optional natural presenter movement,
+9:16 / 1080x1920 / 30 FPS, 25 seconds (20-30 allowed), three independent
+variants. Storyboards target seamless loops, but semantic/loop QA remains
+unverified. Native provider audio is retained, missing audio is filled with
+silence. No fabricated Foley or narration is added by the worker.
 
-### Locked UGC and variant contract
-Hands-only is the default. Presenter is an optional natural-motion product demo
-(e.g. wearing clothing), without split screen or unrelated cutaways. Abrupt
-mid-action openings and matched closing motion create a loop target. Default
-three variants (configurable 1–10): each has independent visual planning and
-rendering; preserve product identity and raw smartphone style. Export hash
-checks reject identical files; perceptual duplicate and loop-seam QA still
-need implementation. Narration remains optional and strictly post-assembly.
+Local Ollama is the default; OpenRouter and OpenCode are selectable for
+text generation, OpenRouter and Ollama for vision. The existing protected
+local OpenRouter key and OpenCode credentials are used when present.
+OpenRouter inference passed; OpenCode catalog access and session creation
+work, but the tested free inference returned a provider error.
 
-### TikTok publishing integration foundation
-Use OAuth per user, server-side token storage, creator info, per-video preview
-and explicit consent, selected privacy and required commercial/AI disclosures,
-verified media domain, persistent scheduled queue, idempotency and status polling.
-No upload on generation alone. Unaudited clients are private-only; public
-posting requires TikTok audit and eligibility. The payload validator is local
-only; OAuth, verified consent records, storage, queue, API transport, polling,
-Vercel UI and deployment are not implemented yet.
-Docs: https://developers.tiktok.com/docs/en/content-sharing-guidelines
+Phosphene discovery uses the server registry and checks status plus engine
+capability endpoints. Current healthy local endpoint: 8930 (H3 and LTX).
+The old 8931 worker is ignored without modifying it. Modal proxy credentials
+are read from the environment or the existing protected HostedVidgen token
+file. Eburon Media uses its authenticated /health, /v1/generations,
+/v1/jobs/{id} and /v1/results/{id} contract. A real Wan T2V smoke render
+succeeded: 480x832, 121 frames, 24 FPS, 5.041667 seconds, H.264.
+The sample is stored in smoke/modal-native.mp4, excluded from Git, and
+displayed separately in Productions. Real full product I2V generation and
+end-to-end loop/identity verification are not yet validated. Modal currently
+uses local reference-conditioned keyframes and documented five-second
+generation duration. Auto cloud use must be explicitly enabled.
 
-### Core video worker and LLM engines
-Run python3 product_video.py --help for the executable product-to-video workflow.
-Inputs: topic, description, one to four images, optional script, 20–30 seconds
-(default 25), hands-only or presenter demo. The worker saves product analysis,
-distinct storyboard shots, and LLM routing receipts before rendering. Each local
-shot uses an independent reference-conditioned keyframe, explicit portrait I2V,
-a unique provider job, and native-media validation. FFmpeg normalizes and joins
-the verified shots. No narration or publishing is performed by this worker.
+## Vercel configuration
 
-Use --plan-only to exercise the LLM stage without GPU rendering. Use
---vision-provider ollama or openrouter for image analysis and --llm-provider
-ollama, openrouter or opencode for storyboard text. Specify matching model IDs
-with --vision-model and --text-model. Local Gemma is the default. Run
-python3 llm_engines.py to discover models. OpenRouter requires the server-side
-OPENROUTER_API_KEY. OpenCode uses the existing configured HTTPS VM endpoint
-and server password from the environment or protected local credential file.
-The VM integration is text-only, deny-all tool permissions, free models only.
-Both remote LLM providers require explicit selection; no silent paid fallback.
-Actual OpenRouter and OpenCode inference has not yet been validated.
+Static responsive frontend in public/, serverless bridge in api/worker.js.
+Build command: npm run build. Output directory: public. Vercel must be able
+to reach a separately authenticated HTTPS worker; a private Tailnet URL alone
+does not establish public Vercel-to-worker connectivity.
 
-The executable renderer currently supports local Phosphene only. H3 and LTX
-were unavailable at last preflight. Modal discovery is present but the actual
-authenticated render transport is not integrated. A failed render never marks
-a film complete. Synthetic FFmpeg assembly and duplicate-frame tests passed;
-real product generation, semantic visual QA and loop verification are pending.
-Narration remains a separate post-assembly module. Frontend, Vercel and TikTok
-publishing remain deferred.
+Required Vercel server-only variables:
+VIDEO_FIRST_ACCESS_TOKEN, VIDEO_FIRST_WORKER_TOKEN, VIDEO_FIRST_WORKER_URL.
+Set VIDEO_FIRST_PUBLIC_URL on the worker for usable signed media URLs in
+remote browser sessions. Video renders run in persistent Mac/Modal workers,
+not Vercel functions. See .env.example. Do not commit secrets.
+
+TikTok username and account status are in Settings. The Vercel OAuth start
+and callback endpoints use state verification and server-side encrypted
+token storage. Set TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET,
+TIKTOK_REDIRECT_URI (registered HTTPS /api/tiktok/callback), and a separate
+TIKTOK_TOKEN_ENCRYPTION_KEY of at least 32 characters. Live OAuth credentials
+and scopes have not been validated. TikTok posting/scheduling remains
+unimplemented beyond publishing validation; each actual post needs creator
+consent, valid privacy/disclosure settings and TikTok-approved permissions.
+No public release, GitHub push, or Vercel deployment has been performed.
+
+## Verification
+
+30 automated tests passed, including synthetic MP4 assembly and duplicate
+decoded-frame detection. Chromium mobile (390x844) and desktop (1440x900)
+loaded the actual Modal sample and Settings with no JS errors or horizontal
+overflow. Local and private Tailnet sample playback returned HTTP 206.
