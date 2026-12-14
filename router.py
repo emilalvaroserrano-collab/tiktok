@@ -1,5 +1,5 @@
 """Video-first provider discovery and deterministic routing; never infer availability."""
-import os, json, urllib.request
+import os, json, urllib.request, ssl
 from dataclasses import dataclass, asdict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,7 +20,11 @@ class Model:
 def get_json(url, token="", timeout=3):
     headers = {"Accept":"application/json"}
     if token: headers["Authorization"] = "Bearer " + token
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+    context = ssl.create_default_context()
+    ca = os.getenv("MODAL_CA_FILE") or ("/opt/homebrew/etc/ca-certificates/cert.pem" if os.path.isfile("/opt/homebrew/etc/ca-certificates/cert.pem") else "")
+    if ca:
+        context.load_verify_locations(cafile=ca)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout, context=context) as r:
         return json.load(r)
 
 def discover_local():
