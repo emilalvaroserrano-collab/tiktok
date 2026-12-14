@@ -12,3 +12,22 @@ Run: python3 -m unittest -v; python3 router.py
 
 ### Visual reference calibration
 The supplied 19.596-second hands-only phone-case demonstration and 63.2-second presenter-led sling-bag demonstration establish two raw UGC visual patterns. Use their product handling and framing, not the longer reference duration. Both references have portrait 576x1024, 30 fps video and AAC audio. Audio content was not independently assessed; the existing natural-Foley policy remains the target. The reference files themselves are not committed.
+
+### Locked UGC and variant contract
+Hands-only is the default. Presenter is an optional natural-motion product demo
+(e.g. wearing clothing), without split screen or unrelated cutaways. Abrupt
+mid-action openings and matched closing motion create a loop target. Default
+three variants (configurable 1–10): each has independent visual planning and
+rendering; preserve product identity and raw smartphone style. Export hash
+checks reject identical files; perceptual duplicate and loop-seam QA still
+need implementation. Narration remains optional and strictly post-assembly.
+
+### TikTok publishing integration foundation
+Use OAuth per user, server-side token storage, creator info, per-video preview
+and explicit consent, selected privacy and required commercial/AI disclosures,
+verified media domain, persistent scheduled queue, idempotency and status polling.
+No upload on generation alone. Unaudited clients are private-only; public
+posting requires TikTok audit and eligibility. The payload validator is local
+only; OAuth, verified consent records, storage, queue, API transport, polling,
+Vercel UI and deployment are not implemented yet.
+Docs: https://developers.tiktok.com/docs/en/content-sharing-guidelines
