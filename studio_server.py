@@ -55,7 +55,7 @@ def describe(j):
         if d:item.update(video_url=signed_url(j,v,d["sha256"]),duration=d["duration"],sha256=d["sha256"],playable=True,loop_verified=d.get("loop_verified",False))
         item["shots_completed"]=len(list(vr.glob("shot_*/receipt.json"))) if vr.exists() else 0
         variants.append(item)
-    return {"id":j,"topic":m["topic"],"created":m["created"],"status":status.get("status"),"error":status.get("error"),"variants":variants}
+    return {"id":j,"topic":m["topic"],"created":m["created"],"status":status.get("status"),"error":status.get("error"),"plan_only":m.get("plan_only",False),"provider":m.get("provider","auto"),"allow_cloud":m.get("allow_cloud",False),"variants":variants}
 def execute(j,m):
     r=jobroot(j)
     try:
@@ -103,6 +103,16 @@ def create(data):
         save(r/"campaign.json",m);save(r/"campaign_status.json",{"status":"queued"});ACTIVE.add(j)
         threading.Thread(target=execute,args=(j,m),daemon=True).start()
     return describe(j)
+def retry_render(j,provider):
+    """New render campaign using original inputs; preserve old jobs."""
+    if not safeid(j):raise ValueError("Invalid campaign ID")
+    r=jobroot(j);m=read(r/"campaign.json");status=read(r/"campaign_status.json",{})
+    if not m or status.get("status") not in ("failed","planned","interrupted"):raise ValueError("Campaign is not eligible for retry")
+    if provider not in ("local","modal"):raise ValueError("Select local or Modal explicitly")
+    data={**m,"provider":provider,"allow_cloud":provider=="modal","plan_only":False,
+          "variants":len(m["variants"]),"images":[base64.b64encode(p.read_bytes()).decode("ascii") for p in sorted(r.glob("upload_*"))]}
+    return create(data)
+
 def smoke_info():
     p=ROOT/"smoke"/"modal-native.mp4"
     if not p.is_file():return {"available":False}
@@ -196,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
             if origin and urlsplit(origin).netloc!=self.headers.get("Host"):raise PermissionError("Origin mismatch")
             d=self.body()
             if self.path=="/api/jobs":return self.reply(202,create(d))
+            retry=re.fullmatch(r"/api/jobs/([a-zA-Z0-9_-]{1,80})/render",self.path)
+            if retry:return self.reply(202,retry_render(retry[1],d.get("provider")))
             if self.path=="/api/tiktok/account":
                 if not TOKEN:raise PermissionError("OAuth account storage requires authenticated worker")
                 if not isinstance(d.get("open_id"),str) or not isinstance(d.get("sealed"),str) or len(d["sealed"])>32000:raise ValueError("Invalid encrypted OAuth record")

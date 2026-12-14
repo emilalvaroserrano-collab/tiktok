@@ -39,3 +39,13 @@ class ProductFlowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Near-identical"):
                 assemble([(a,10),(b,10)],root/"output.mp4",20)
             self.assertFalse((root/"output.mp4").exists())
+    def test_backend_owns_timing(self):
+        base,_=self.mock_agent()
+        def ask(model,system,data,images=()):
+            d=base(model,system,data,images)
+            for s in d.get("shots",[]):s.update(id="invented",seconds=99)
+            return d
+        for duration in (20,25):
+            _,shots=plan_product("Case","Black case","",[],Showcase(duration_seconds=duration),vision_model="v",text_model="t",ask_fn=ask)
+            self.assertEqual(sum(s["seconds"] for s in shots),duration)
+            self.assertEqual([s["id"] for s in shots],[f"shot_{i+1:03d}" for i in range(len(shots))])

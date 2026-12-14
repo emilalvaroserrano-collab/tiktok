@@ -81,9 +81,8 @@ def structured_schema(data,images):
         fields=("observed","supplied_claims","unknowns","identity_lock")
         return {"type":"object","properties":{k:{"type":"string"} for k in fields},"required":list(fields),"additionalProperties":False}
     if isinstance(data.get("schema"),dict) and isinstance(data["schema"].get("shots"),list):
-        fields=("id","action","opening_state","ending_state","keyframe_prompt","prompt","camera")
+        fields=("action","opening_state","ending_state","keyframe_prompt","prompt","camera")
         props={k:{"type":"string"} for k in fields}
-        props["seconds"]={"type":"integer"}
         n=len(data["schema"]["shots"])
         return {"type":"object","properties":{"shots":{"type":"array","minItems":n,"maxItems":n,"items":{"type":"object","properties":props,"required":list(props),"additionalProperties":False}}},"required":["shots"],"additionalProperties":False}
     return "json"
