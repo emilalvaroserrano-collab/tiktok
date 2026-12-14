@@ -29,3 +29,14 @@ class FallbackTests(unittest.TestCase):
         def ask(p,m,*args):
             return {} if p=="openrouter" else {k:"verified value" for k in ("observed","supplied_claims","unknowns","identity_lock")}
         self.assertIn("identity_lock",StageRouter(ask,self.models).generate("openrouter","a:free","",{},["image"]))
+    def test_zen_limit_routes_to_vm_openrouter(self):
+        calls=[]
+        def catalog(p):
+            return [{"id":"openrouter/nvidia/nemotron-3.5-lightning:free","vision":False}] if p=="opencode" else self.models(p)
+        def ask(p,m,*args):
+            calls.append((p,m))
+            if m.startswith("opencode/"):raise ValueError("OpenCode upstream opencode HTTP 429: free model quota exhausted")
+            return {"ok":True}
+        r=StageRouter(ask,catalog)
+        self.assertTrue(r.generate("opencode","opencode/big-pickle","",{})["ok"])
+        self.assertEqual(calls[-1],("opencode","openrouter/nvidia/nemotron-3.5-lightning:free"))

@@ -134,6 +134,13 @@ class StageRouter:
 
     def candidates(self,provider,model,images):
         yield provider,model
+        if provider=="opencode" and not images:
+            try:
+                available={m["id"] for m in self.catalog_fn("opencode")}
+                for mid in ("openrouter/nvidia/nemotron-3.5-lightning:free","openrouter/nvidia/nemotron-3.5-super-vl:free","openrouter/recursive/flint-v1.1:free","opencode/nemotron-3.5-lightning-free"):
+                    if mid!=model and mid in available:
+                        yield "opencode",mid
+            except (ValueError,OSError,KeyError,TypeError):pass
         if self.local is None:
             try:self.local=self.catalog_fn("ollama")
             except (ValueError,OSError,KeyError,TypeError):self.local=[]
@@ -146,7 +153,7 @@ class StageRouter:
         stage="product_analysis" if images else "storyboard"
         errors=[]
         for p,m in self.candidates(provider,model,images):
-            if (p,m) in self.unavailable or (p,"*") in self.unavailable:continue
+            if (p,m) in self.unavailable or (p,"*") in self.unavailable or (p=="opencode" and (p,m.split("/",1)[0]+"/*") in self.unavailable):continue
             event={"stage":stage,"provider":p,"model":m,"fallback":(p,m)!=(provider,model)}
             self.emit({**event,"status":"attempting"})
             try:
@@ -162,7 +169,9 @@ class StageRouter:
                 message=str(exc)[:220]
                 self.unavailable.add((p,m))
                 if p!="ollama" and ("HTTP 429" in message or "HTTP 401" in message or "HTTP 403" in message):
-                    self.unavailable.add((p,"*"))
+                    if p=="opencode" and "OpenCode upstream " in message:
+                        self.unavailable.add((p,m.split("/",1)[0]+"/*"))
+                    else:self.unavailable.add((p,"*"))
                 errors.append(p+"/"+m+": "+message)
                 self.emit({**event,"status":"failed","error":message})
         raise RuntimeError("All eligible LLM routes failed: "+"; ".join(errors or ["previous provider failure in this campaign"]))

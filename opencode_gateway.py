@@ -148,7 +148,11 @@ class OpenCodeGateway:
                     chosen=msg.get("model")
                     if not isinstance(chosen,dict) or (chosen.get("providerID")!=pid or (chosen.get("id") or chosen.get("modelID"))!=mid):
                         raise ValueError("OpenCode v2 response model does not match the selected free model")
-                    if msg.get("error"):raise ValueError("OpenCode generation failed; check free quota and model availability")
+                    if msg.get("error"):
+                        error=msg["error"]
+                        if isinstance(error,dict) and (error.get("status")==429 or error.get("type")=="provider.free-limit"):
+                            raise ValueError("OpenCode upstream "+pid+" HTTP 429: free model quota exhausted")
+                        raise ValueError("OpenCode upstream "+pid+" generation failed")
                     if not isinstance(parts,list) or any(not isinstance(x,dict) or x.get("type")=="tool" for x in parts):
                         raise ValueError("OpenCode v2 attempted a tool invocation or returned invalid content")
                     current="".join(x.get("text","") for x in parts if x.get("type")=="text" and isinstance(x.get("text"),str))
