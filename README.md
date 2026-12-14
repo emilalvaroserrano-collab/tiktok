@@ -31,3 +31,31 @@ posting requires TikTok audit and eligibility. The payload validator is local
 only; OAuth, verified consent records, storage, queue, API transport, polling,
 Vercel UI and deployment are not implemented yet.
 Docs: https://developers.tiktok.com/docs/en/content-sharing-guidelines
+
+### Core video worker and LLM engines
+Run python3 product_video.py --help for the executable product-to-video workflow.
+Inputs: topic, description, one to four images, optional script, 20–30 seconds
+(default 25), hands-only or presenter demo. The worker saves product analysis,
+distinct storyboard shots, and LLM routing receipts before rendering. Each local
+shot uses an independent reference-conditioned keyframe, explicit portrait I2V,
+a unique provider job, and native-media validation. FFmpeg normalizes and joins
+the verified shots. No narration or publishing is performed by this worker.
+
+Use --plan-only to exercise the LLM stage without GPU rendering. Use
+--vision-provider ollama or openrouter for image analysis and --llm-provider
+ollama, openrouter or opencode for storyboard text. Specify matching model IDs
+with --vision-model and --text-model. Local Gemma is the default. Run
+python3 llm_engines.py to discover models. OpenRouter requires the server-side
+OPENROUTER_API_KEY. OpenCode uses the existing configured HTTPS VM endpoint
+and server password from the environment or protected local credential file.
+The VM integration is text-only, deny-all tool permissions, free models only.
+Both remote LLM providers require explicit selection; no silent paid fallback.
+Actual OpenRouter and OpenCode inference has not yet been validated.
+
+The executable renderer currently supports local Phosphene only. H3 and LTX
+were unavailable at last preflight. Modal discovery is present but the actual
+authenticated render transport is not integrated. A failed render never marks
+a film complete. Synthetic FFmpeg assembly and duplicate-frame tests passed;
+real product generation, semantic visual QA and loop verification are pending.
+Narration remains a separate post-assembly module. Frontend, Vercel and TikTok
+publishing remain deferred.

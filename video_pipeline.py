@@ -36,6 +36,19 @@ def validate_plan(shots, target):
         raise ValueError("Storyboard duration mismatch")
     return shots
 
+def sampled_pixels(path, duration):
+    """Compare decoded samples, not container metadata; heuristic only."""
+    frames=[]
+    for fraction in (.1,.5,.9):
+        p=subprocess.run(["ffmpeg","-v","error","-ss",str(duration*fraction),"-i",str(path),"-map","0:v:0","-frames:v","1","-vf","scale=16:16","-pix_fmt","rgb24","-f","rawvideo","-"],check=True,capture_output=True,timeout=30)
+        if len(p.stdout)!=768:raise ValueError("Could not sample rendered video")
+        frames.append(p.stdout)
+    return b"".join(frames)
+
+def pixel_delta(a,b):
+    if len(a)!=len(b) or not a:raise ValueError("Invalid pixel samples")
+    return sum(abs(x-y) for x,y in zip(a,b))/len(a)
+
 def assemble(clips, output, target):
     output=Path(output).resolve()
     if not 20<=target<=30 or not clips or abs(sum(float(s) for _,s in clips)-target)>0.01:
@@ -43,7 +56,7 @@ def assemble(clips, output, target):
     if output.exists():
         raise FileExistsError("Refusing to overwrite existing export")
     output.parent.mkdir(parents=True,exist_ok=True)
-    seen=set()
+    seen=set();samples=[]
     with tempfile.TemporaryDirectory(dir=output.parent) as td:
         root=Path(td); normalized=[]
         for i,(path,seconds) in enumerate(clips):
@@ -57,6 +70,10 @@ def assemble(clips, output, target):
             if h in seen:
                 raise ValueError("Duplicate clip bytes")
             seen.add(h)
+            pixels=sampled_pixels(path,seconds)
+            if any(pixel_delta(pixels,old)<=1.5 for old in samples):
+                raise ValueError("Near-identical decoded clip samples")
+            samples.append(pixels)
             out=root/f"{i:03}.mp4"
             run("ffmpeg","-v","error","-i",str(path),"-t",str(seconds),"-map","0:v:0","-an","-vf",
                 "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
@@ -77,12 +94,22 @@ def render_visual_cut(shots, *, models, render, output, target=25, provider="aut
     validate_plan(shots,target)
     # Preflight entire storyboard before spending on a single shot.
     routed=[select(models,mode=s.get("mode","i2v"),aspect="9:16",seconds=s["seconds"],provider=provider,allow_cloud=allow_cloud) for s in shots]
-    clips=[]; jobs=set()
+    clips=[]; jobs=set(); hashes=set(); samples=[]
     for shot,model in zip(shots,routed):
         result=render(shot,model)
         key=(model.provider,model.endpoint,result["job_id"])
         if not result["job_id"] or key in jobs:
             raise ValueError("Missing or repeated render job ID")
         jobs.add(key)
+        path=Path(result["path"])
+        stream,duration=probe(path)
+        if stream["height"]<=stream["width"] or abs(stream["width"]/stream["height"]-9/16)>.05 or duration+.04<shot["seconds"]:
+            raise ValueError("Wrong native orientation or duration for "+shot["id"])
+        h=digest(path)
+        if h in hashes:raise ValueError("Duplicate clip bytes")
+        hashes.add(h)
+        pixels=sampled_pixels(path,shot["seconds"])
+        if any(pixel_delta(pixels,old)<=1.5 for old in samples):raise ValueError("Near-identical decoded clip samples for "+shot["id"])
+        samples.append(pixels)
         clips.append((result["path"],shot["seconds"]))
     return assemble(clips,output,target)
