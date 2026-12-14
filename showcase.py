@@ -30,6 +30,15 @@ AGENTS={
  "natural_audio":{"model":"qwen3.5:4b","system":"Create an optional Foley and ambience cue sheet only after playable MP4 validation, using observed actions and actual timestamps. Preserve good native audio; supplement only missing sounds. Use quiet room tone, packaging rustle, contact taps, device clicks or ordinary movement only when supported by the footage. Respect distance and acoustics. No background music by default, cinematic impacts, artificial whooshes, exaggerated bass, fake speech or fabricated product operation. Keep silence when appropriate. Output timed cues, not claims that sound was generated.","example":{"start":1.2,"end":1.5,"sound":"soft plastic contact on wooden table","gain_db":-18,"source":"foley"}}
 }
 
+
+# Derived from the two user-supplied TikTok reference videos (sampled frames).
+REFERENCE_PATTERNS = {
+    "hands_only": {"source_seconds": 19.596, "beats": ["closed package and immediate reveal", "lift and turn the product in hand", "close-up of visible surface and precise details", "show side and bottom geometry", "final natural hand-held product view"]},
+    "presenter_demo": {"source_seconds": 63.2, "beats": ["present product at chest height", "show supported fastening or strap", "open visible compartment", "demonstrate supported use", "show product worn or used in context"]}
+}
+AGENTS["visual_storyboard"]["system"] += " Select hands-only unboxing or presenter-led demonstration according to the product and supplied script. Use the reference patterns as pacing guidance, not mandatory actions. Compress to 20–25 seconds, default 25; maximum 30. Each beat must reveal a new observable feature or use. Use a fresh composition for each distinct shot, preserving product identity rather than repeating the opening frame. Never claim untested product performance."
+AGENTS["shot_prompts"]["system"] += " Match ordinary phone-camera product footage: accessible domestic tabletop or room, natural exposure and focus changes, restrained handheld movement, believable hand scale, grip, contact and object weight. Use realistic cuts between wider framing and product close-ups. Keep visible geometry, openings, controls, seams, logo and color consistent with supplied images; do not invent hidden features. Avoid glossy studio-ad effects, slow-motion spectacle and excessive camera motion. Describe only the current shot."
+
 def postproduction_allowed(stage, *, playable_mp4_verified):
     return stage not in ("visual_timeline","optional_narration","natural_audio_mix") or playable_mp4_verified is True
 

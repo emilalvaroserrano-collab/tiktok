@@ -9,3 +9,6 @@ Current scope: provider discovery and routing foundation only; render adapters, 
 Each AI stage will have its own editable model, system prompt, output schema and few-shot examples, with local Ollama default and optional OpenRouter. Provider choice is deterministic, not an LLM claim. Planned UI modes: Auto / Local only / Modal only; model Auto / explicit; speed / balanced / quality. Production model scoring requires measured benchmarks; current scores are illustrative.
 
 Run: python3 -m unittest -v; python3 router.py
+
+### Visual reference calibration
+The supplied 19.596-second hands-only phone-case demonstration and 63.2-second presenter-led sling-bag demonstration establish two raw UGC visual patterns. Use their product handling and framing, not the longer reference duration. Both references have portrait 576x1024, 30 fps video and AAC audio. Audio content was not independently assessed; the existing natural-Foley policy remains the target. The reference files themselves are not committed.
