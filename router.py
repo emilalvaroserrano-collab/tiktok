@@ -64,7 +64,9 @@ def discover_modal():
 
 def discover():
     with ThreadPoolExecutor(max_workers=2) as pool:
-        return [*pool.submit(discover_local).result(), *pool.submit(discover_modal).result()]
+        local = pool.submit(discover_local)
+        cloud = pool.submit(discover_modal)
+        return [*local.result(), *cloud.result()]
 
 def select(models, *, mode, aspect, seconds, provider="auto", model="auto", profile="balanced", allow_cloud=False):
     if not 0<seconds<=60: raise ValueError("invalid shot duration")
