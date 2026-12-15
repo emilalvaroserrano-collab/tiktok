@@ -29,7 +29,7 @@ module.exports=async(req,res)=>{
       u.search=new URLSearchParams({client_key:c.key,scope:"user.info.basic,video.publish",response_type:"code",redirect_uri:c.redirect,state}).toString();
       return res.status(200).json({url:u.href});
     }
-    const allowed=req.method==="GET"?/^(jobs(?:\/[a-zA-Z0-9_-]{1,80})?|providers|settings|smoke)$/:req.method==="POST"?/^(jobs(?:\/[a-zA-Z0-9_-]{1,80}\/render)?|settings)$/:null;
+    const allowed=req.method==="GET"?/^(jobs(?:\/[a-zA-Z0-9_-]{1,80})?|providers|settings|smoke|agents|sample-references)$/:req.method==="POST"?/^(jobs(?:\/[a-zA-Z0-9_-]{1,80}\/render)?|settings)$/:null;
     if(!allowed||!allowed.test(route))return res.status(404).json({error:"Unsupported route"});
     const result=await worker(c,route,req.method,req.body);
     if(route==="settings"&&result.status===200)result.data.oauth_ready=oauthReady(c);

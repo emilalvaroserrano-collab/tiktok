@@ -24,6 +24,8 @@ class ProductFlowTests(unittest.TestCase):
         self.assertEqual(len(shots),5)
         self.assertEqual(sum(s["seconds"] for s in shots),25)
         self.assertEqual(calls[1]["creative_script"],"Show its side buttons")
+        self.assertEqual([c["_agent"] for c in calls],["product_analysis","visual_storyboard","shot_prompts"])
+        self.assertEqual(len(calls[2]["locked_beats"]),5)
         self.assertTrue(all(s["mode"]=="i2v" for s in shots))
     def test_repeated_beats(self):
         ask,calls=self.mock_agent(True)

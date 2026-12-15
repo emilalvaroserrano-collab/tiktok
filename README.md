@@ -75,3 +75,15 @@ No public release, GitHub push, or Vercel deployment has been performed.
 decoded-frame detection. Chromium mobile (390x844) and desktop (1440x900)
 loaded the actual Modal sample and Settings with no JS errors or horizontal
 overflow. Local and private Tailnet sample playback returned HTTP 206.
+
+## Gemini Developer API
+Gemini is selectable for vision and text after configuration. The adapter only
+allows documented free-tier candidates gemini-3.8-flash and gemini-3.5-flash-lite
+and intersects them with the authenticated model catalog. Use a project with
+no billing attached and verify its Free tier in Google AI Studio. Store the
+key in ~/.config/framecraft/gemini.key (mode 0600) or GEMINI_API_KEY. Set
+GEMINI_FREE_TIER_CONFIRMED=true or create ~/.config/framecraft/gemini-free-tier
+(mode 0600, content true) only after confirming that project. The flag is an
+owner assertion, not an independent billing check; never attach billing to
+that key/project while using this setting. No grounding, paid tools or paid
+model fallback are enabled. Without a key or confirmation, Gemini is disabled.

@@ -3,7 +3,7 @@ import base64,hashlib,hmac,json,os,re,secrets,subprocess,sys,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
-from showcase import Showcase
+from showcase import Showcase, AGENTS
 from variants import plan_variants
 from video_pipeline import probe,digest
 from product_video import save
@@ -53,6 +53,9 @@ def describe(j):
         d=verified(vr)
         item={**x,"status":st.get("status","pending"),"error":st.get("error"),"storyboard":read(vr/"storyboard.json",[]),"llm_attempts":read(vr/"llm_routes.json",{}).get("attempts",[])}
         if d:item.update(video_url=signed_url(j,v,d["sha256"]),duration=d["duration"],sha256=d["sha256"],playable=True,loop_verified=d.get("loop_verified",False))
+        item["postproduction"]=read(vr/"agent_report.json",{})
+        item["narration_requested"]=m.get("narration",False)
+        item["natural_audio_requested"]=m.get("natural_audio",False)
         item["shots_completed"]=len(list(vr.glob("shot_*/receipt.json"))) if vr.exists() else 0
         variants.append(item)
     return {"id":j,"topic":m["topic"],"created":m["created"],"status":status.get("status"),"error":status.get("error"),"plan_only":m.get("plan_only",False),"provider":m.get("provider","auto"),"allow_cloud":m.get("allow_cloud",False),"variants":variants}
@@ -65,6 +68,8 @@ def execute(j,m):
             args=[sys.executable,"-u",str(ROOT/"product_video.py"),"--topic",m["topic"],"--description",m["description"],"--seconds",str(m["seconds"]),"--mode",m["mode"],"--provider",m["provider"],"--vision-provider",m["vision_provider"],"--vision-model",m["vision_model"],"--llm-provider",m["llm_provider"],"--text-model",m["text_model"],"--angle",v["creative_angle"],"--output-dir",str(vr)]
             if m["allow_cloud"]:args.append("--allow-cloud")
             if m["plan_only"]:args.append("--plan-only")
+            if m.get("narration"):args.append("--narration")
+            if m.get("natural_audio"):args.append("--natural-audio")
             if m["script"]:args+=["--script-file",str(r/"script.txt")]
             for path in sorted(r.glob("upload_*")):args+=["--image",str(path)]
             with (vr/"worker.log").open("w") as log:
@@ -85,7 +90,7 @@ def create(data):
     if not isinstance(script,str) or len(script)>12000:raise ValueError("Invalid script")
     profile=Showcase(duration_seconds=int(data.get("seconds",25)),default_mode=data.get("mode","hands_only"),variant_count=int(data.get("variants",3)))
     provider=data.get("provider","auto");vp=data.get("vision_provider","ollama");lp=data.get("llm_provider","ollama")
-    if provider not in ("local","modal","auto") or vp not in ("ollama","openrouter") or lp not in ("ollama","openrouter","opencode"):raise ValueError("Invalid provider")
+    if provider not in ("local","modal","auto") or vp not in ("ollama","openrouter","gemini") or lp not in ("ollama","openrouter","opencode","gemini"):raise ValueError("Invalid provider")
     images=data.get("images",[])
     if not isinstance(images,list) or not 1<=len(images)<=4:raise ValueError("One to four product photos required")
     decoded=[]
@@ -99,7 +104,7 @@ def create(data):
         r=jobroot(j);r.mkdir(mode=0o700)
         for i,b in enumerate(decoded):(r/f"upload_{i+1}.png").write_bytes(b)
         (r/"script.txt").write_text(script)
-        m={**{k:data[k] for k in required},"script":script,"seconds":profile.duration_seconds,"mode":profile.default_mode,"provider":provider,"vision_provider":vp,"llm_provider":lp,"allow_cloud":data.get("allow_cloud") is True or provider=="modal","plan_only":data.get("plan_only") is True,"created":time.time(),"variants":plan_variants(profile,campaign_id=j)}
+        m={**{k:data[k] for k in required},"script":script,"seconds":profile.duration_seconds,"mode":profile.default_mode,"provider":provider,"vision_provider":vp,"llm_provider":lp,"allow_cloud":data.get("allow_cloud") is True or provider=="modal","plan_only":data.get("plan_only") is True,"narration":data.get("narration") is True,"natural_audio":data.get("natural_audio") is True,"created":time.time(),"variants":plan_variants(profile,campaign_id=j)}
         save(r/"campaign.json",m);save(r/"campaign_status.json",{"status":"queued"});ACTIVE.add(j)
         threading.Thread(target=execute,args=(j,m),daemon=True).start()
     return describe(j)
@@ -177,6 +182,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path=="/api/jobs":
                     rows=[describe(p.name) for p in JOBS.iterdir() if p.is_dir() and safeid(p.name) and (p/"campaign.json").is_file()]
                     return self.reply(200,sorted((r for r in rows if r),key=lambda x:x["created"],reverse=True)[:40])
+                if path=="/api/sample-references":
+                    r=jobroot("686e46d83c3b322cb9c1a51b")
+                    photos=[base64.b64encode(p.read_bytes()).decode("ascii") for p in sorted(r.glob("upload_*.png")) if p.is_file() and p.stat().st_size<=2*1024*1024][:4]
+                    return self.reply(200,{"images":photos})
+                if path=="/api/agents":return self.reply(200,AGENTS)
                 if path=="/api/settings":return self.reply(200,settings())
                 if path=="/api/smoke":return self.reply(200,smoke_info())
                 if path=="/api/providers":
@@ -186,9 +196,9 @@ class Handler(BaseHTTPRequestHandler):
                     from concurrent.futures import ThreadPoolExecutor
                     def llm(p):
                         try:return {"id":p,"models":catalog(p)}
-                        except Exception:return {"id":p,"models":[],"error":"Provider unavailable"}
+                        except Exception as e:return {"id":p,"models":[],"error":str(e)[:160] if p=="gemini" else "Provider unavailable"}
                     with ThreadPoolExecutor(max_workers=4) as ex:
-                        future=ex.submit(discover);engines=list(ex.map(llm,("ollama","openrouter","opencode")));video=[asdict(x) for x in future.result()]
+                        future=ex.submit(discover);engines=list(ex.map(llm,("ollama","openrouter","opencode","gemini")));video=[asdict(x) for x in future.result()]
                     return self.reply(200,{"llms":engines,"video":video})
                 if path.startswith("/api/jobs/") and safeid(path.split("/")[-1]):
                     d=describe(path.split("/")[-1]);return self.reply(200 if d else 404,d or {"error":"Not found"})
